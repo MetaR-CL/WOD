@@ -4,6 +4,40 @@ Application web (fichier statique, sans backend) pour générer des séances de 
 avec chrono intégré. Tout est stocké en local sur l'appareil (`localStorage`) — rien n'est envoyé
 à un serveur.
 
+## Développer en local
+
+Aucune installation ni compilation nécessaire. Depuis la racine du dépôt :
+
+```sh
+python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+## Pendant la séance
+
+- Choix direct de la durée, aperçu des séries et réglage des charges avant de démarrer.
+- Chrono d'effort, repos et temps total écoulé ; les pauses sont exclues du temps total.
+- La séance en cours est sauvegardée sur l'appareil. Après fermeture ou rechargement,
+  elle attend en pause sur l'accueil, avec les séries et le temps restant conservés.
+- « Terminer » ouvre le bilan d'une séance partielle. Seuls les exercices validés
+  sont enregistrés ; une séance entièrement passée ne compte pas dans les progrès.
+- L'historique détaille les charges, répétitions et blocs réalisés. Les anciens
+  enregistrements sont préservés et leur durée est indiquée comme prévue.
+
+Les paliers, le matériel et les règles de génération existantes sont conservés.
+
+## Vérifier les parcours
+
+Les tests navigateur couvrent les trois modes, les pauses, la reprise, les séances
+partielles, les charges, les anciens exports et l'utilisation hors ligne.
+Avec Node.js, Playwright, Python 3 et Chromium disponibles :
+
+```sh
+node --test tests/smoke.cjs
+```
+
+Le test démarre et arrête son propre serveur local. `CHROMIUM_EXECUTABLE` permet
+de choisir le navigateur si son exécutable n'est pas `/usr/bin/chromium`.
+
 ## Utiliser sur iPhone
 
 1. Une fois le site publié via GitHub Pages (voir ci-dessous), ouvre l'URL dans Safari.
