@@ -1,5 +1,13 @@
 # Séance
 
+## V2 — musculation fixe
+
+Le mode Force utilise maintenant six mouvements fixes et trois séries par mouvement. Les variantes, charges et repères d'installation se règlent dans l'aperçu. Les kettlebells sont notées en charge totale, le poids du corps en lest ajouté (0 = sans lest). Pour les exercices unilatéraux, saisir les répétitions du côté faible. Les séries sont guidées et le RIR (répétitions en réserve) est facultatif.
+
+Le graphique compare seulement trois séries réalisées avec le même exercice, la même charge et le même repère, sans douleur signalée. Deux références successives atteignant le haut de la fourchette avec au moins une répétition en réserve déclenchent une suggestion, sans augmentation automatique. Les données historiques restent dans la clé localStorage existante; les anciennes séries n'entrent pas dans les nouvelles comparaisons, car leur convention de charge et leur installation ne sont pas garanties. Exporter les données avant toute mise à jour. VO2max, mobilité, historique et export restent accessibles dans Réglages.
+
+La V2 est proposée sur une branche séparée; les tests navigateur historiques doivent être adaptés au nouveau parcours Force avant publication.
+
 Application web (fichier statique, sans backend) pour générer des séances de sport à la maison,
 avec chrono intégré. Tout est stocké en local sur l'appareil (`localStorage`) — rien n'est envoyé
 à un serveur.
