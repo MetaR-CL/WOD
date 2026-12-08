@@ -1,5 +1,11 @@
 # Séance
 
+## V3 — coach adaptatif
+
+Le mode Force demande les poids des kettlebells individuelles, puis guide un test sous-maximal d'une série par famille. Le test est une estimation, pas une mesure maximale, et ne compte pas dans l'objectif de séances. Le coach choisit une variante et une charge disponibles par mouvement, s'appuie sur l'historique V2 comparable pour le point de départ et garde la même variante tant qu'elle permet de progresser. Le RIR est obligatoire. Deux séances comparables au haut de la fourchette déclenchent une hausse; deux séances insuffisantes déclenchent une réduction. Une douleur signalée suspend le mouvement. Le niveau par famille est indicatif. Les variantes unilatérales utilisent une kettlebell individuelle et le nombre de répétitions du côté le plus faible. Les charges combinées de deux kettlebells ne sont pas sélectionnées automatiquement. L'historique et les modes secondaires restent disponibles.
+
+Tests de décision : `node --test tests/coach.cjs tests/strength.cjs`. Parcours simulé testé ; validation Safari/iPhone encore nécessaire.
+
 ## V2 — musculation fixe
 
 Le mode Force utilise maintenant six mouvements fixes et trois séries par mouvement. Les variantes, charges et repères d'installation se règlent dans l'aperçu. Les kettlebells sont notées en charge totale, le poids du corps en lest ajouté (0 = sans lest). Pour les exercices unilatéraux, saisir les répétitions du côté faible. Les séries sont guidées et le RIR (répétitions en réserve) est facultatif.
