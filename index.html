@@ -336,11 +336,12 @@ nav.tabs button.on{color:var(--accent)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 @media (max-height:720px){.wrap{padding-top:max(env(safe-area-inset-top),24px)}#v-run{gap:12px}#v-run .runcenter{gap:9px}.exname{font-size:24px}.primary{height:60px}}
 @media (max-width:360px){.wrap{padding-left:16px;padding-right:16px}.tile{padding:14px 9px}.tile .nm{font-size:12px}.setlog{gap:10px}.setlog .stepper{gap:2px}.recapRow .stepper{flex:none}.recapRow .lab{width:100%}.history-filters .chip{padding:10px}.runmeta{font-size:10px}.session-elapsed{font-size:10px}}
-.fixedInput{display:block;width:100%;margin:5px 0 8px;min-height:38px;background:var(--card-2);border:1px solid var(--line-2);border-radius:8px;color:var(--text);font:inherit;padding:8px} nav.tabs button[data-v="hist"],nav.tabs button[data-v="help"]{display:none} #statsWeights{display:flex;flex-direction:column;gap:10px} #v-run .runcenter{gap:8px} #v-run .loadhint{font-size:11px} </style>
+.fixedInput{display:block;width:100%;margin:5px 0 8px;min-height:38px;background:var(--card-2);border:1px solid var(--line-2);border-radius:8px;color:var(--text);font:inherit;padding:8px} nav.tabs button[data-v="hist"],nav.tabs button[data-v="help"]{display:none} #statsWeights{display:flex;flex-direction:column;gap:10px} #v-run .runcenter{gap:8px} #v-run .loadhint{font-size:11px} .demoBar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none;margin-bottom:12px;font-size:12px;color:var(--text-dim)}.demoBar .chip{min-height:38px;white-space:nowrap}.demoBar.active{padding:8px 10px;border:1px solid var(--accent);border-radius:12px;color:var(--accent);background:var(--card)}body:not(.demo-active) .wrap:not(:has(#v-home.on,#v-lvl.on)) .demoBar{display:none}.demoBar.active span{font-weight:700} </style>
 </head>
 <body>
 
 <div class="wrap">
+  <div id="demoBar" class="demoBar"><span id="demoText"></span><button id="demoToggle" type="button" class="chip"></button></div>
 
   <!-- ACCUEIL -->
   <div id="v-home" class="view">
@@ -561,10 +562,14 @@ nav.tabs button.on{color:var(--accent)}
 
 <script>
 /* ---------- stockage local, sans compte ---------- */
+const DEMO_MARK='wodapp-demo-active';
+const DEMO_KEYS=['wodapp','wodapp-session','wodapp-plan'];
+const DEMO=(()=>{try{return localStorage.getItem(DEMO_MARK)==='1'}catch(e){return false}})();
+const storageKey=k=>DEMO?'demo:'+k:k;
 const store={
-  get(k){try{const v=localStorage.getItem(k);return v?JSON.parse(v):null}catch(e){return null}},
-  set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}},
-  remove(k){try{localStorage.removeItem(k)}catch(e){}}
+  get(k){try{const v=localStorage.getItem(storageKey(k));return v?JSON.parse(v):null}catch(e){return null}},
+  set(k,v){try{localStorage.setItem(storageKey(k),JSON.stringify(v));return true}catch(e){return false}},
+  remove(k){try{localStorage.removeItem(storageKey(k))}catch(e){}}
 };
 const SESSION_KEY='wodapp-session',PLAN_KEY='wodapp-plan';
 let toastTimer,sessionStorageWarning=false;
@@ -2594,6 +2599,34 @@ strengthUpgrade();
     details.append(summary,body);card.replaceWith(details);
   });
   paintHome();show('home');
+})();
+(function setupDemo(){
+  const bar=document.getElementById('demoBar'),text=document.getElementById('demoText'),button=document.getElementById('demoToggle');
+  document.body.classList.toggle('demo-active',DEMO);
+  bar.classList.toggle('active',DEMO);
+  text.textContent=DEMO?'MODE DÉMO · données fictives':'Envie de tester sans t’entraîner ?';
+  button.textContent=DEMO?'Quitter la démo':'Mode démo';
+  if(DEMO){
+    document.getElementById('export').disabled=true;
+    document.getElementById('importBtn').disabled=true;
+    document.getElementById('importMsg').textContent='Import et export indisponibles en démo pour protéger tes données réelles.';
+    if(!S.coach?.started){const field=document.getElementById('coachInventory');if(field&&!field.value)field.value='8, 12, 16';}
+  }
+  button.onclick=()=>{
+    if(!DEMO&&run){toast('Termine ou enregistre ta séance réelle avant de lancer la démo.');return;}
+    if(!confirm(DEMO?'Quitter la démo et effacer uniquement les données fictives ?':'Lancer une démo indépendante ? Tes données réelles resteront intactes.'))return;
+    try{
+      if(DEMO){
+        localStorage.removeItem(DEMO_MARK);
+        if(run){clearInterval(run.iv);run=null;wod=null;keepAwake(false);}
+        for(const k of DEMO_KEYS)localStorage.removeItem('demo:'+k);
+      }else{
+        for(const k of DEMO_KEYS)localStorage.removeItem('demo:'+k);
+        localStorage.setItem(DEMO_MARK,'1');
+      }
+      window.location.reload();
+    }catch(e){toast('Stockage indisponible : impossible de changer de mode.');}
+  };
 })();
 
 if('serviceWorker' in navigator){
