@@ -336,7 +336,7 @@ nav.tabs button.on{color:var(--accent)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 @media (max-height:720px){.wrap{padding-top:max(env(safe-area-inset-top),24px)}#v-run{gap:12px}#v-run .runcenter{gap:9px}.exname{font-size:24px}.primary{height:60px}}
 @media (max-width:360px){.wrap{padding-left:16px;padding-right:16px}.tile{padding:14px 9px}.tile .nm{font-size:12px}.setlog{gap:10px}.setlog .stepper{gap:2px}.recapRow .stepper{flex:none}.recapRow .lab{width:100%}.history-filters .chip{padding:10px}.runmeta{font-size:10px}.session-elapsed{font-size:10px}}
-</style>
+.fixedInput{display:block;width:100%;margin:5px 0 8px;min-height:38px;background:var(--card-2);border:1px solid var(--line-2);border-radius:8px;color:var(--text);font:inherit;padding:8px} nav.tabs button[data-v="hist"],nav.tabs button[data-v="help"]{display:none} #statsWeights{display:flex;flex-direction:column;gap:10px} #v-run .runcenter{gap:8px} #v-run .loadhint{font-size:11px} </style>
 </head>
 <body>
 
@@ -348,7 +348,7 @@ nav.tabs button.on{color:var(--accent)}
     <div id="resumeBox"></div>
     <div class="tiles" id="mode"></div>
     <div><div class="duration-label"><span class="eyebrow">TON CRÉNEAU</span><span class="meta">minutes</span></div><div class="duration-choices" id="durStepper"></div><p class="home-intent" id="homeIntent"></p></div>
-    <div id="homeWeek"></div>
+    <div id="homeWeek"></div><div id="fixedOverview"></div>
     <div id="lastBox"></div>
     <div id="readyBox"></div>
     <div id="deloadBox"></div>
@@ -424,7 +424,7 @@ nav.tabs button.on{color:var(--accent)}
 
   <!-- NIVEAUX -->
   <div id="v-lvl" class="view">
-    <div class="h">NIVEAUX</div>
+    <div class="h">RÉGLAGES</div><div id="settingsModes"></div><div class="eyebrow">RÉGLAGES HÉRITÉS</div>
     <input class="search-box" id="levelSearch" type="search" placeholder="Rechercher un mouvement…" aria-label="Rechercher un mouvement ou un exercice" autocomplete="off">
     <div class="list" id="lvlList"></div>
   </div>
@@ -546,10 +546,10 @@ nav.tabs button.on{color:var(--accent)}
     Séance</button>
   <button data-v="lvl">
     <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V10"/><path d="M11 19V5"/><path d="M18 19v-7"/></svg>
-    Niveaux</button>
+    Réglages</button>
   <button data-v="stats">
     <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19h16"/><path d="M7 19V9l4 3 3-6 3 4v9"/></svg>
-    Progrès</button>
+    Progression</button>
   <button data-v="hist">
     <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"/><path d="M12 7.5V12l3 2"/></svg>
     Historique</button>
@@ -1949,12 +1949,13 @@ document.getElementById('recapList').onclick=e=>{
   const[kind,delta,idxStr]=b.dataset.rec.split(':');
   const idx=+idxStr,entry=run.log[idx];
   if(!entry) return;
-  if(kind==='w') entry.weight=Math.max(0,(entry.weight||0)+ +delta*2);
+  if(kind==='w') entry.weight=Math.max(0,(entry.weight||0)+ +delta*(wod.kind==='fixed'?1:2));
   else if(kind==='r') entry.reps=Math.max(0,(entry.reps||0)+ +delta);
   else if(kind==='t') entry.seconds=Math.max(0,(entry.seconds||0)+ +delta*5);
   else if(kind==='x') run.log.splice(idx,1);
-  else if(kind==='a') run.log.splice(idx+1,0,{...entry});
-  if(entry.weight!=null&&kind==='w') S.weights[entry.name]=entry.weight;
+  else if(kind==='a') run.log.splice(idx+1,0,{...entry,...(wod.kind==='fixed'?{rir:null}:{})});
+  if(wod.kind==='fixed'&&(kind==='w'||kind==='r'))entry.rir=null;
+  if(entry.weight!=null&&kind==='w'&&wod.kind!=='fixed') S.weights[entry.name]=entry.weight;
   paintRecap();refreshBilan();persistSession();
 };
 function bilanMetaText(){
@@ -2012,7 +2013,7 @@ function historyExerciseDetails(h){
   const entries=h.sets||[],names=[...new Set(entries.map(s=>s.name))];
   if(names.length)return names.map(name=>{
     const sets=entries.filter(s=>s.name===name);
-    return `<div class="history-ex"><b>${escapeHtml(name)}</b>${sets.map(s=>`${s.weight!=null?s.weight+' kg · ':''}${s.reps!=null?s.reps+' reps':s.seconds!=null?formatDuration(s.seconds):'temps tenu'}`).join(' / ')}</div>`;
+    return `<div class="history-ex"><b>${escapeHtml(name)}</b>${sets.map(s=>`${s.weight!=null?s.weight+' kg · ':''}${s.reps!=null?s.reps+' reps'+(s.rir!=null?' · RIR '+(s.rir===3?'3+':s.rir):''):s.seconds!=null?formatDuration(s.seconds):'temps tenu'}`).join(' / ')}</div>`;
   }).join('');
   if(h.blocks?.length)return [...new Set(h.blocks.map(b=>b.name))].map(name=>{
     const blocks=h.blocks.filter(b=>b.name===name);
@@ -2084,7 +2085,7 @@ document.getElementById('setlog').onclick=e=>{
   const b=e.target.closest('[data-log]');if(!b)return;
   const[kind,delta]=b.dataset.log.split(':');
   const k=curStep().i;
-  if(kind==='wt') run.w[k]=run.curWeight=Math.max(0,run.curWeight+(+delta*2));
+  if(kind==='wt') run.w[k]=run.curWeight=Math.max(0,run.curWeight+(+delta*(wod.kind==='fixed'?1:2)));
   else run.r[k]=run.curReps=Math.max(0,run.curReps+ +delta);
   paintSetLog(curEx());persistSession();
 };
@@ -2177,12 +2178,12 @@ document.getElementById('save').onclick=()=>{
   const history={d:run.endedAt,dur:Math.round(elapsedSeconds/6)/10,plannedDur:curDurMin(),elapsedSeconds,
     mode:wod.mode,kind:wod.kind||null,rpe:selectedRPE,pain,completed:sessionCompleted(),
     pats:[...new Set(sets.map(s=>s.pat).filter(Boolean))],exs:[...new Set([...sets,...blocks].map(s=>s.name))],sets,blocks};
-  const previousLevels={...S.levels},previousWeights={...S.weights},previousDeload=S.lastDeload;
-  sets.forEach(s=>{if(s.weight!=null)S.weights[s.name]=s.weight});
+  const previousLevels={...S.levels},previousWeights={...S.weights},previousFixedWeights={...S.fixedWeights},previousDeload=S.lastDeload;
+  sets.forEach(s=>{if(s.weight!=null){if(wod.kind==='fixed')S.fixedWeights[s.name]=s.weight;else S.weights[s.name]=s.weight}});
   S.history.push(history);
-  pain.forEach(nm=>{const e=wod.ex.find(x=>x.n===nm);if(e?.pat&&S.levels[e.pat]>0)S.levels[e.pat]--});
+  if(wod.kind!=='fixed')pain.forEach(nm=>{const e=wod.ex.find(x=>x.n===nm);if(e?.pat&&S.levels[e.pat]>0)S.levels[e.pat]--});
   if(wod.mode==='force'&&wod.deload)S.lastDeload=run.endedAt;
-  if(!save()){S.history.pop();S.levels=previousLevels;S.weights=previousWeights;S.lastDeload=previousDeload;return}
+  if(!save()){S.history.pop();S.levels=previousLevels;S.weights=previousWeights;S.fixedWeights=previousFixedWeights;S.lastDeload=previousDeload;return}
   clearSession();toast('Séance enregistrée.');
 };
 document.getElementById('deloadBox').onclick=e=>{
@@ -2218,10 +2219,10 @@ function mergeState(a,b){
     seen.add(h.d);history.push(h);
   });
   const weights={...(a.weights||{}),...(b.weights||{})};
-  history.forEach(h=>(h.sets||[]).forEach(s=>{ if(s&&s.weight!=null) weights[s.name]=s.weight; }));
+  history.forEach(h=>(h.sets||[]).forEach(s=>{ if(s&&s.weight!=null&&h.kind!=='fixed') weights[s.name]=s.weight; }));
   const last=s=>(s.history||[]).reduce((m,h)=>Math.max(m,h.d||0),0);
   const fresh=last(b)>=last(a)?b:a, stale=fresh===b?a:b;
-  return {...stale,...fresh,history,weights,levels:{...(stale.levels||{}),...(fresh.levels||{})}};
+  return {...stale,...fresh,history,weights,fixedWeights:{...(stale.fixedWeights||{}),...(fresh.fixedWeights||{})},levels:{...(stale.levels||{}),...(fresh.levels||{})}};
 }
 document.getElementById('v-help').onclick=e=>{
   const b=e.target.closest('[data-testsound]');if(!b)return;
@@ -2287,6 +2288,155 @@ function normalizeState(){
   if(typeof S.sound!=='boolean')S.sound=true;
   S.equip=ALL_EQUIP;
 }
+function strengthPoints(history,name){
+  return history.filter(h=>h.kind==='fixed'&&!h.pain?.includes(name)).map(h=>{
+    const sets=(h.sets||[]).filter(x=>x.name===name);
+    if(sets.length!==3||sets.some(x=>!Number.isInteger(x.reps)||x.reps<=0||!Number.isFinite(x.weight)||x.weight<0||x.setup!==sets[0].setup||x.weight!==sets[0].weight))return null;
+    return {d:h.d,w:sets[0].weight,setup:sets[0].setup||'',reps:sets.map(x=>x.reps),total:sets.reduce((a,x)=>a+x.reps,0),rir:sets.map(x=>x.rir)};
+  }).filter(Boolean).sort((a,b)=>a.d-b.d);
+}
+function strengthComparable(points,weight,setup){return points.filter(p=>p.w===weight&&p.setup===setup)}
+function strengthReady(points,weight,setup,max){
+  const last=points.slice(-2);
+  return last.length===2&&last.every(p=>p.w===weight&&p.setup===setup&&p.reps.every(n=>n>=max)&&p.rir.every(n=>Number.isInteger(n)&&n>=1));
+}
+function strengthUpgrade(){
+  const defaults={pullV:'Traction stricte',pushH:'Pompe aux anneaux, pieds au sol',squat:'Goblet squat',hinge:'Soulevé de terre roumain kettlebell',pushV:'Press kettlebell 1 bras',pullH:'Row aux anneaux, incliné'};
+  const ranges={pullV:[6,10],pushH:[8,15],squat:[10,15],hinge:[10,15],pushV:[8,12],pullH:[10,15]};
+  const order=Object.keys(defaults);
+  LIB.hinge[0].push({n:defaults.hinge,eq:['kb'],reps:'3 × 10',cue:'Genoux légèrement fléchis, hanches en arrière, dos neutre. Arrête la descente avant de perdre le contrôle.'});
+  function normalizeFixed(){
+    S.fixedProgram={...defaults,...(S.fixedProgram||{})};S.fixedSetup={...(S.fixedSetup||{})};
+    for(const p of order)if(!variants(p).some(e=>e.n===S.fixedProgram[p]))S.fixedProgram[p]=defaults[p];
+  }
+  function variants(p){return LIB[p].flatMap((v,i)=>v.map(e=>({...e,lvl:i+1,pat:p}))).filter(e=>!/\d\s*s\b/.test(e.reps)&&!AVOID.includes(e.n)&&!e.eq.includes('elastique')&&!/lesté/i.test(e.n));}
+  function settingsFor(p){const e=variants(p).find(e=>e.n===S.fixedProgram[p])||variants(p).find(e=>e.n===defaults[p]);const [min,max]=ranges[p];return {...e,min,max,sets:3,rest:120,setup:String(S.fixedSetup[e.n]||'').trim().slice(0,100),reps:`3 × ${min}–${max}${/\/ (côté|jambe)/.test(e.reps)?' / côté':''}`};}
+  function fixedSeq(ex){const seq=[];for(let i=0;i<ex.length;i+=2)for(let n=1;n<=3;n++)for(let j=i;j<Math.min(i+2,ex.length);j++)seq.push({i:j,set:n,rest:60});if(seq.length)seq[seq.length-1].rest=0;return seq;}
+  function fixedPlan(){
+    normalizeFixed();
+    const ex=order.map(settingsFor);
+    const weights={};
+    ex.forEach(e=>{
+      const recent=strengthPoints(S.history,e.n).filter(p=>p.setup===e.setup).at(-1);
+      // Old kettlebell loads may have been recorded per bell. Do not migrate silently.
+      weights[e.n]=Number.isFinite(S.fixedWeights?.[e.n])?S.fixedWeights[e.n]:recent?.w??0;
+    });
+    wod={mode:'force',kind:'fixed',ex,weights,seq:fixedSeq(ex),plannedMinutes:40,rest:120};
+    paintWod();
+  }
+  function lastPoint(e,weight){return strengthComparable(strengthPoints(S.history,e.n),weight,e.setup||'').at(-1);}
+  const oldNormalize=normalizeState;
+  normalizeState=function(){oldNormalize();normalizeFixed();S.fixedWeights={...(S.fixedWeights||{})};};
+  const oldHome=paintHome;
+  paintHome=function(){
+    oldHome();
+    if(S.mode!=='force'){document.getElementById('mode').classList.remove('hide');document.getElementById('durStepper').parentElement.classList.remove('hide');document.getElementById('fixedOverview').classList.add('hide');return;}
+    normalizeFixed();
+    const count=S.history.filter(h=>h.mode==='force'&&h.d>=weekStart(Date.now())&&h.completed!==false).length;
+    document.getElementById('homeWeek').innerHTML=`<div class="week-strip"><span class="eyebrow">CETTE SEMAINE</span><span><strong>${count} / 2</strong> séances Force</span></div>`;
+    document.getElementById('mode').classList.add('hide');document.getElementById('durStepper').parentElement.classList.add('hide');
+    for(const id of ['readyBox','deloadBox'])document.getElementById(id).classList.add('hide');
+    const ov=document.getElementById('fixedOverview');ov.classList.remove('hide');
+    ov.innerHTML=`<div class="card"><div class="eyebrow">TON PROGRAMME FIXE</div><div class="h" style="margin:9px 0">Full body</div><p>Environ 35–45 min · 6 exercices · 18 séries</p>${order.map(p=>`<p style="padding:9px 0;border-bottom:1px solid var(--line-soft)">${escapeHtml(S.fixedProgram[p])}</p>`).join('')}<p style="margin-top:10px">Même ordre, mêmes séries. Garde 1–2 répétitions en réserve.</p></div>`;
+    document.getElementById('gen').textContent='VOIR MA SÉANCE →';
+  };
+  const oldGenerate=generate;
+  generate=function(){if(S.mode==='force')fixedPlan();else oldGenerate();};
+  const oldLabel=lastSessionLabel;
+  lastSessionLabel=function(h){return h.kind==='fixed'?'FULL BODY':oldLabel(h);};
+  const oldPaint=paintWodForce;
+  paintWodForce=function(){
+    if(wod.kind!=='fixed'){oldPaint();return;}
+    document.getElementById('seanceTitle').textContent='FULL BODY';
+    document.getElementById('seanceMeta').textContent='35–45 MIN ENV.';
+    document.getElementById('wodList').innerHTML=warmupCard()+wod.ex.map((e,i)=>{
+      const w=wod.weights[e.n],last=lastPoint(e,w),ready=strengthReady(strengthPoints(S.history,e.n),w,e.setup,e.max);
+      const label=e.eq.includes('kb')?'Charge totale (kg)':'Lest ajouté (kg)';
+      return `<div class="ex"><div class="body"><div class="patname">${PATTERNS.find(p=>p.id===e.pat).short}</div><div class="nm">${escapeHtml(e.n)}</div><div class="dose">${escapeHtml(e.reps)} · 60 s entre séries alternées</div><label class="dose">${label} <input class="fixedInput" type="number" min="0" max="500" step="any" inputmode="decimal" data-plan-weight="${i}" value="${w}"></label><label class="dose">Repère (hauteur, prise, etc.)<input class="fixedInput setupInput" data-fixed-setup="${i}" maxlength="100" value="${escapeHtml(e.setup)}" placeholder="Configuration habituelle"></label>${e.eq.includes('kb')&&w===0?'<p class="last-dose">Renseigne ta charge avant de démarrer.</p>':''}${last?`<div class="last-dose">Dernière fois : ${last.reps.join(' / ')} · ${last.total} reps</div>`:'<div class="last-dose">Nouvelle référence pour cette configuration</div>'}${ready?'<div class="last-dose" style="color:var(--rest)">Haut de fourchette atteint deux fois : envisage une petite hausse.</div>':''}${cueDetails(e)}</div>${exerciseActions(e,i)}</div>`+(pickerIdx===i?`<div class="card"><div class="eyebrow">VARIANTE DU PROGRAMME</div>${variants(e.pat).map(v=>`<button class="chip" style="margin:4px" data-fixed-pick="${escapeHtml(v.n)}">${escapeHtml(v.n)}</button>`).join('')}</div>`:'');
+    }).join('');
+    document.getElementById('regen').classList.add('hide');
+  };
+  const oldPaintWod=paintWod;
+  paintWod=function(){document.getElementById('regen').classList.toggle('hide',wod.kind==='fixed');oldPaintWod();};
+  const list=document.getElementById('wodList'),oldClick=list.onclick,oldChange=list.onchange;
+  list.onclick=function(ev){
+    const b=ev.target.closest('[data-fixed-pick]');
+    if(b&&wod.kind==='fixed'&&pickerIdx>=0){S.fixedProgram[wod.ex[pickerIdx].pat]=b.dataset.fixedPick;pickerIdx=-1;save();fixedPlan();return;}
+    oldClick(ev);
+  };
+  list.onchange=function(ev){
+    const field=ev.target.closest('[data-fixed-setup]'),weight=ev.target.closest('[data-plan-weight]');
+    if(wod.kind==='fixed'&&(field||weight)){
+      const e=wod.ex[+(field?field.dataset.fixedSetup:weight.dataset.planWeight)];
+      if(field){e.setup=field.value.trim();S.fixedSetup[e.n]=e.setup;}
+      else{const w=Number(weight.value);if(weight.value===''||!Number.isFinite(w)||w<0||w>500){weight.value=wod.weights[e.n];return;}wod.weights[e.n]=w;S.fixedWeights[e.n]=w;}
+      save();store.set(PLAN_KEY,wod);return;
+    }oldChange(ev);
+  };
+  document.getElementById('gen').onclick=()=>{
+    if(run){resumeSession();return;}if(S.mode==='force'){pickerIdx=-1;fixedPlan();}else if(!wod||wod.mode!==S.mode||wod.plannedMinutes!==selectedMinutes())generate();else paintWod();show('wod');
+  };
+  const oldStart=startRun;
+  document.getElementById('start').onclick=()=>{
+    if(wod.kind==='fixed'&&wod.ex.some(e=>e.eq.includes('kb')&&!(wod.weights[e.n]>0))){toast('Indique les charges des exercices kettlebell avant de démarrer.');return;}
+    oldStart();
+  };
+  const oldSetLog=paintSetLog;
+  paintSetLog=function(e){
+    if(wod.kind!=='fixed'){oldSetLog(e);return;}
+    const box=document.getElementById('setlog'),hint=document.getElementById('loadHint'),step=curStep();
+    if(run.fixedStep!==run.step){
+      run.fixedStep=run.step;run.rir=null;
+      const last=lastPoint(e,run.curWeight);
+      const prev=last?.reps[step.set-1]??e.min;
+      run.curReps=run.r[step.i]=prev;
+    }
+    const last=lastPoint(e,run.curWeight);
+    hint.textContent=last?`Dernière fois : ${last.reps.join(' / ')} · vise +1 rep au total si possible`:'Première référence · garde 1–2 reps en réserve';
+    hint.classList.remove('hide');box.classList.remove('hide');
+    box.innerHTML=`<div class="stepper"><button class="step sm" data-log="wt:-1">−</button><span class="stepval sm">${run.curWeight}<span class="unit">kg ${e.eq.includes('kb')?'charge':'lest'}</span></span><button class="step sm" data-log="wt:1">+</button></div><div class="stepper"><button class="step sm" data-log="rp:-1">−</button><span class="stepval sm">${run.curReps}<span class="unit">reps</span></span><button class="step sm" data-log="rp:1">+</button></div><div style="grid-column:1/-1;text-align:center"><div class="meta">Reps en réserve (facultatif)</div><div class="chips" style="justify-content:center;margin-top:5px">${[0,1,2,3].map(n=>`<button class="chip" data-rir="${n}" aria-pressed="${run.rir===n}">${n===3?'3+':n}</button>`).join('')}</div></div>`;
+  };
+  const logBox=document.getElementById('setlog'),oldLogClick=logBox.onclick;
+  logBox.onclick=function(ev){
+    const b=ev.target.closest('[data-rir]');if(b&&wod.kind==='fixed'){run.rir=+b.dataset.rir;paintSetLog(curEx());persistSession();return;}
+    if(wod.kind==='fixed'&&ev.target.closest('[data-log]'))run.rir=null;
+    oldLogClick(ev);
+  };
+  const oldPrimary=primaryAction;
+  document.getElementById('doneSet').onclick=()=>{if(wod?.kind==='fixed'&&run?.stage==='main'&&!run.rest&&!run.paused&&run.curReps===0){toast('Aucune répétition : utilise Passer ou renseigne tes reps.');return;}oldPrimary();};
+  const oldLog=logSet;
+  logSet=function(e){
+    if(wod.kind!=='fixed'){oldLog(e);return;}
+    run.log.push({pat:e.pat,name:e.n,weight:run.curWeight,reps:run.curReps,rir:run.rir??null,setup:e.setup||''});
+  };
+  const oldStats=paintStats;
+  paintStats=function(){
+    oldStats();
+    const week=weeklyCounts(10); // keep existing regularity chart, but count strength only below
+    const start=weekStart(Date.now());
+    const counts=week.map((_,i)=>{const lo=shiftWeek(start,i-9),hi=shiftWeek(lo,1);return S.history.filter(h=>h.mode==='force'&&h.completed!==false&&h.d>=lo&&h.d<hi).length;});
+    const max=Math.max(2,...counts);
+    document.getElementById('statsFreq').innerHTML=`<div class="card"><div class="eyebrow">MUSCULATION · 10 DERNIÈRES SEMAINES</div><div class="freqbars">${counts.map(n=>`<div class="freqcol"><div class="freqbar" style="height:${n?Math.max(10,n/max*100):3}%"></div><div class="freqn">${n}</div></div>`).join('')}</div></div>`;
+    const total=S.history.filter(h=>h.mode==='force'&&h.completed!==false&&new Date(h.d).getFullYear()===new Date().getFullYear()).length;
+    document.getElementById('statsSummary').innerHTML=`<div class="card"><div class="eyebrow">OBJECTIF ANNUEL · ${new Date().getFullYear()}</div><div class="h" style="margin:10px 0">${total} / 100 séances</div><div class="progress"><div class="progressBar" style="width:${Math.min(100,total)}%"></div></div><p style="margin-top:12px">Deux séances de musculation par semaine.</p></div>`;
+    const allNames=[...new Set([...order.map(p=>S.fixedProgram[p]),...S.history.filter(h=>h.kind==='fixed').flatMap(h=>(h.sets||[]).map(x=>x.name))])];
+    document.getElementById('statsWeights').innerHTML='<div class="eyebrow">PERFORMANCES · 3 SÉRIES COMPARABLES</div>'+allNames.map(name=>{
+      const points=strengthPoints(S.history,name),last=points.at(-1);
+      if(!last)return `<div class="card"><div class="nm">${escapeHtml(name)}</div><p>Pas encore de référence complète.</p></div>`;
+      const same=strengthComparable(points,last.w,last.setup),first=same[0],best=Math.max(...same.map(p=>p.total)),delta=last.total-first.total;
+      const groups=[...new Set(points.map(p=>JSON.stringify([p.w,p.setup])))];
+      return `<div class="card"><div class="row"><b>${escapeHtml(name)}</b><span class="meta">${last.w} kg</span></div><p>${escapeHtml(last.setup||'Configuration habituelle')} · ${last.reps.join(' / ')} reps</p><div class="row" style="margin:10px 0"><b>${last.total} reps</b><span style="color:${delta>0?'var(--rest)':'var(--text-dim)'}">${same.length>1?(delta>0?'+':'')+delta+' reps':'Référence'}</span></div>${same.length>1?sparkline(same.map(p=>({w:p.total}))):''}<p>Record à cette charge : ${best} reps · ${same.length} séance(s) · RIR ${last.rir.map(n=>n==null?'—':n===3?'3+':n).join(' / ')}</p><details><summary class="meta" style="padding:10px 0">Historique des charges et variantes</summary>${groups.map(k=>{const [w,setup]=JSON.parse(k),g=strengthComparable(points,w,setup);return `<p style="margin-bottom:7px">${w} kg · ${escapeHtml(setup||'Habituel')} : ${g.map(p=>p.total).join(' → ')} reps</p>`;}).join('')}</details></div>`;
+    }).join('');
+  };
+  const oldLvl=paintLvl;
+  paintLvl=function(){oldLvl();document.getElementById('settingsModes').innerHTML=`<div class="card"><div class="eyebrow">AUTRES MODES</div><div class="chips" style="margin-top:9px">${MODES.map(m=>`<button class="chip" data-settings-mode="${m.id}" aria-pressed="${S.mode===m.id}">${m.l}</button>`).join('')}</div><div class="chips" style="margin-top:10px"><button class="chip" data-open-view="hist">Historique / export</button><button class="chip" data-open-view="help">Aide</button></div><p style="margin-top:9px">Modifie les variantes et repères du programme dans l'aperçu de la séance.</p></div>`;};
+  document.getElementById('settingsModes').onclick=e=>{const m=e.target.closest('[data-settings-mode]'),v=e.target.closest('[data-open-view]');if(m&&!run){S.mode=m.dataset.settingsMode;save();paintHome();show('home');}else if(v)show(v.dataset.openView);};
+  const tabs=document.querySelector('nav.tabs');tabs.insertBefore(tabs.querySelector('[data-v="stats"]'),tabs.querySelector('[data-v="lvl"]'));
+  document.getElementById('v-help').querySelector('.list').insertAdjacentHTML('afterbegin',`<div class="card"><p><b>Full body fixe (V2).</b> Les anciennes consignes ci-dessous décrivent les modes historiques. En Force, choisis tes charges et tes variantes dans l’aperçu, puis répète les mêmes 6 mouvements. Les charges kettlebell sont totales (deux de 16 kg = 32 kg), les autres représentent le lest ajouté. Pour un exercice unilatéral, note les répétitions du côté le plus faible. Garde les mêmes repères d’installation, amplitude et repos ; change le repère si tu modifies la difficulté. Le graphique compare les groupes de trois séries à même charge et repère. Deux références valides au haut de la fourchette avec au moins 1 rep en réserve donnent une suggestion, jamais une hausse automatique. Le RIR est facultatif, mais nécessaire pour cette suggestion. Exporte tes données avant une mise à jour.</p></div>`);
+  const oldShow=show;
+  show=function(v){oldShow(v);if(v==='hist'||v==='help')document.querySelector('nav.tabs [data-v="lvl"]').classList.add('on');};
+}
+strengthUpgrade();
 (()=>{
   const s=store.get('wodapp');
   if(s)S={...S,...s};
