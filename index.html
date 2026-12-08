@@ -1881,7 +1881,7 @@ function paintEnd(){
 }
 function refreshBilan(){
   document.getElementById('bilanMeta').textContent=bilanMetaText();
-  document.getElementById('save').disabled=performedCount()===0;
+  document.getElementById('save').disabled=performedCount()===0&&!(wod.coach&&run.pain?.length);
   document.getElementById('save').textContent=performedCount()?'ENREGISTRER LA SÉANCE':'AUCUN EXERCICE VALIDÉ';
   document.getElementById('discardSession').textContent=performedCount()?'Ne pas enregistrer':'Retour à l’accueil';
   document.getElementById('painSummary').textContent=run.pain?.length?run.pain.length+' exercice'+(run.pain.length>1?'s':''):'Aucune · +';
@@ -2172,10 +2172,10 @@ document.getElementById('painList').onclick=e=>{const b=e.target.closest('[data-
   refreshBilan();persistSession();
 };
 document.getElementById('save').onclick=()=>{
-  if(!run?.finished||!performedCount())return;
+  if(!run?.finished||(!performedCount()&&!(wod.coach&&run.pain?.length)))return;
   const pain=run.pain||[],elapsedSeconds=Math.round(run.elapsedMs/1000);
   const sets=run.log||[],blocks=run.blocks||[];
-  const history={d:run.endedAt,dur:Math.round(elapsedSeconds/6)/10,plannedDur:curDurMin(),elapsedSeconds,
+  const history={d:run.endedAt,calibration:!!wod.calibration,coach:!!wod.coach,dur:Math.round(elapsedSeconds/6)/10,plannedDur:curDurMin(),elapsedSeconds,
     mode:wod.mode,kind:wod.kind||null,rpe:selectedRPE,pain,completed:sessionCompleted(),
     pats:[...new Set(sets.map(s=>s.pat).filter(Boolean))],exs:[...new Set([...sets,...blocks].map(s=>s.name))],sets,blocks};
   const previousLevels={...S.levels},previousWeights={...S.weights},previousFixedWeights={...S.fixedWeights},previousDeload=S.lastDeload;
@@ -2300,6 +2300,33 @@ function strengthReady(points,weight,setup,max){
   const last=points.slice(-2);
   return last.length===2&&last.every(p=>p.w===weight&&p.setup===setup&&p.reps.every(n=>n>=max)&&p.rir.every(n=>Number.isInteger(n)&&n>=1));
 }
+function coachDecision(m,stage,ladder,weights,history,setup){
+  let p={...m};const hs=history.filter(h=>h.kind==='fixed'&&h.d>p.since&&((h.sets||[]).some(x=>x.name===stage.n)||h.pain?.includes(stage.n))).sort((a,b)=>a.d-b.d),last=hs.at(-1);
+  if(!last||last.d<=p.checked||p.blocked)return p;
+  p.checked=last.d;
+  if(last.pain?.includes(stage.n))return {...p,blocked:true,reason:'Douleur : mouvement suspendu.'};
+  const rows=h=>(h.sets||[]).filter(x=>x.name===stage.n);
+  const valid=h=>h&&rows(h).length===(h.calibration?1:3)&&rows(h).every(x=>x.weight===p.w&&(x.setup||'')===setup&&Number.isInteger(x.reps)&&x.reps>=0&&Number.isInteger(x.rir)&&x.rir>=0&&x.rir<=3);
+  if(!valid(last))return {...p,reason:'Séries non comparables : niveau conservé.'};
+  const max=p.max||stage.max, low=h=>rows(h).some(x=>x.reps<stage.min&&x.rir<=1),high=h=>rows(h).every(x=>x.reps>=max&&x.rir>=1);
+  const prior=hs.at(-2),test=last.calibration,change=(i,w,reason)=>({...p,i,w,since:last.d,max:null,reason});
+  const avail=stage.kb?weights:[0];
+  if(low(last)&&(test||(!prior?.calibration&&valid(prior)&&low(prior)))){
+    const w=avail.filter(x=>x<p.w).at(-1);
+    if(w!==undefined)return change(p.i,w,'Charge diminuée.');
+    if(p.i>0){const q=ladder[p.i-1];return change(p.i-1,q.kb?weights[0]:0,'Variante simplifiée.');}
+    return {...p,reason:'Base : privilégie des répétitions propres et une assistance suffisante.'};
+  }
+  if(high(last)&&((test&&rows(last).every(x=>x.rir>=2))||(!test&&!prior?.calibration&&valid(prior)&&high(prior)))){
+    const w=avail.find(x=>x>p.w);
+    if(w!==undefined&&w/p.w>1.35&&max<20&&!test)return {...p,max:Math.min(20,max+3),since:last.d,reason:'Grand saut de charge : augmente d’abord les reps.'};
+    if(w!==undefined)return change(p.i,w,'Charge disponible suivante.');
+    if(p.i<ladder.length-1){const q=ladder[p.i+1];return change(p.i+1,q.kb?weights[0]:0,'Nouvelle variante, nouvelle référence.');}
+    if(max<20)return {...p,max:Math.min(20,max+3),since:last.d,reason:'Matériel au maximum : davantage de reps.'};
+    return {...p,reason:'Consolide le niveau atteint.'};
+  }
+  return {...p,reason:test?'Niveau de départ estimé.':'Même variante et charge : vise une rep de plus si possible.'};
+}
 function strengthUpgrade(){
   const defaults={pullV:'Traction stricte',pushH:'Pompe aux anneaux, pieds au sol',squat:'Goblet squat',hinge:'Soulevé de terre roumain kettlebell',pushV:'Press kettlebell 1 bras',pullH:'Row aux anneaux, incliné'};
   const ranges={pullV:[6,10],pushH:[8,15],squat:[10,15],hinge:[10,15],pushV:[8,12],pullH:[10,15]};
@@ -2307,7 +2334,7 @@ function strengthUpgrade(){
   LIB.hinge[0].push({n:defaults.hinge,eq:['kb'],reps:'3 × 10',cue:'Genoux légèrement fléchis, hanches en arrière, dos neutre. Arrête la descente avant de perdre le contrôle.'});
   function normalizeFixed(){
     S.fixedProgram={...defaults,...(S.fixedProgram||{})};S.fixedSetup={...(S.fixedSetup||{})};
-    for(const p of order)if(!variants(p).some(e=>e.n===S.fixedProgram[p]))S.fixedProgram[p]=defaults[p];
+    for(const p of order)if(!LIB[p].flat().some(e=>e.n===S.fixedProgram[p]))S.fixedProgram[p]=defaults[p];
   }
   function variants(p){return LIB[p].flatMap((v,i)=>v.map(e=>({...e,lvl:i+1,pat:p}))).filter(e=>!/\d\s*s\b/.test(e.reps)&&!AVOID.includes(e.n)&&!e.eq.includes('elastique')&&!/lesté/i.test(e.n));}
   function settingsFor(p){const e=variants(p).find(e=>e.n===S.fixedProgram[p])||variants(p).find(e=>e.n===defaults[p]);const [min,max]=ranges[p];return {...e,min,max,sets:3,rest:120,setup:String(S.fixedSetup[e.n]||'').trim().slice(0,100),reps:`3 × ${min}–${max}${/\/ (côté|jambe)/.test(e.reps)?' / côté':''}`};}
@@ -2332,7 +2359,7 @@ function strengthUpgrade(){
     oldHome();
     if(S.mode!=='force'){document.getElementById('mode').classList.remove('hide');document.getElementById('durStepper').parentElement.classList.remove('hide');document.getElementById('fixedOverview').classList.add('hide');return;}
     normalizeFixed();
-    const count=S.history.filter(h=>h.mode==='force'&&h.d>=weekStart(Date.now())&&h.completed!==false).length;
+    const count=S.history.filter(h=>h.mode==='force'&&!h.calibration&&h.d>=weekStart(Date.now())&&h.completed!==false).length;
     document.getElementById('homeWeek').innerHTML=`<div class="week-strip"><span class="eyebrow">CETTE SEMAINE</span><span><strong>${count} / 2</strong> séances Force</span></div>`;
     document.getElementById('mode').classList.add('hide');document.getElementById('durStepper').parentElement.classList.add('hide');
     for(const id of ['readyBox','deloadBox'])document.getElementById(id).classList.add('hide');
@@ -2414,10 +2441,10 @@ function strengthUpgrade(){
     oldStats();
     const week=weeklyCounts(10); // keep existing regularity chart, but count strength only below
     const start=weekStart(Date.now());
-    const counts=week.map((_,i)=>{const lo=shiftWeek(start,i-9),hi=shiftWeek(lo,1);return S.history.filter(h=>h.mode==='force'&&h.completed!==false&&h.d>=lo&&h.d<hi).length;});
+    const counts=week.map((_,i)=>{const lo=shiftWeek(start,i-9),hi=shiftWeek(lo,1);return S.history.filter(h=>h.mode==='force'&&!h.calibration&&h.completed!==false&&h.d>=lo&&h.d<hi).length;});
     const max=Math.max(2,...counts);
     document.getElementById('statsFreq').innerHTML=`<div class="card"><div class="eyebrow">MUSCULATION · 10 DERNIÈRES SEMAINES</div><div class="freqbars">${counts.map(n=>`<div class="freqcol"><div class="freqbar" style="height:${n?Math.max(10,n/max*100):3}%"></div><div class="freqn">${n}</div></div>`).join('')}</div></div>`;
-    const total=S.history.filter(h=>h.mode==='force'&&h.completed!==false&&new Date(h.d).getFullYear()===new Date().getFullYear()).length;
+    const total=S.history.filter(h=>h.mode==='force'&&!h.calibration&&h.completed!==false&&new Date(h.d).getFullYear()===new Date().getFullYear()).length;
     document.getElementById('statsSummary').innerHTML=`<div class="card"><div class="eyebrow">OBJECTIF ANNUEL · ${new Date().getFullYear()}</div><div class="h" style="margin:10px 0">${total} / 100 séances</div><div class="progress"><div class="progressBar" style="width:${Math.min(100,total)}%"></div></div><p style="margin-top:12px">Deux séances de musculation par semaine.</p></div>`;
     const allNames=[...new Set([...order.map(p=>S.fixedProgram[p]),...S.history.filter(h=>h.kind==='fixed').flatMap(h=>(h.sets||[]).map(x=>x.name))])];
     document.getElementById('statsWeights').innerHTML='<div class="eyebrow">PERFORMANCES · 3 SÉRIES COMPARABLES</div>'+allNames.map(name=>{
@@ -2435,6 +2462,115 @@ function strengthUpgrade(){
   document.getElementById('v-help').querySelector('.list').insertAdjacentHTML('afterbegin',`<div class="card"><p><b>Full body fixe (V2).</b> Les anciennes consignes ci-dessous décrivent les modes historiques. En Force, choisis tes charges et tes variantes dans l’aperçu, puis répète les mêmes 6 mouvements. Les charges kettlebell sont totales (deux de 16 kg = 32 kg), les autres représentent le lest ajouté. Pour un exercice unilatéral, note les répétitions du côté le plus faible. Garde les mêmes repères d’installation, amplitude et repos ; change le repère si tu modifies la difficulté. Le graphique compare les groupes de trois séries à même charge et repère. Deux références valides au haut de la fourchette avec au moins 1 rep en réserve donnent une suggestion, jamais une hausse automatique. Le RIR est facultatif, mais nécessaire pour cette suggestion. Exporte tes données avant une mise à jour.</p></div>`);
   const oldShow=show;
   show=function(v){oldShow(v);if(v==='hist'||v==='help')document.querySelector('nav.tabs [data-v="lvl"]').classList.add('on');};
+function installCoach(){
+  const add=(p,n,eq,reps,cue)=>LIB[p][0].push({n,eq,reps,cue});
+  add('pullV','Traction assistée avec les pieds',['barre','anneaux'],'3 × 6','Support stable sous les pieds, assistance constante et minimale.');
+  add('squat','Pistol squat sur box',['rien'],'3 × 6 / jambe','Support stable à hauteur fixe. Contrôle la descente, sans élan.');
+  add('squat','Pistol squat strict',['rien'],'3 × 6 / jambe','Talon au sol, amplitude confortable, contrôle sans douleur.');
+  add('hinge','Soulevé de terre roumain B-stance',['kb'],'3 × 8 / jambe','Pied arrière en béquille, hanches en arrière, jambe avant chargée.');
+  add('hinge','Soulevé de terre roumain 1 jambe (KB, appui main)',['kb'],'3 × 8 / jambe','Une main sur un support stable, KB dans l’autre, bassin de niveau.');
+  add('pushV','Pompe piquée mains surélevées',['rien'],'3 × 6','Mains sur support stable, hanches hautes, amplitude contrôlée.');
+  const m=(n,kb=false,min=6,max=12)=>({n,kb,min,max});
+  const L={
+    pullV:[m('Traction assistée avec les pieds'),m('Traction stricte',false,5,10),m('Traction archer',false,4,8)],
+    pushH:[m('Pompe mains surélevées',false,8,15),m('Pompe au sol',false,8,15),m('Pompe aux anneaux, pieds au sol',false,8,15),m('Pompe aux anneaux, pieds surélevés')],
+    squat:[m('Split squat, poids du corps',false,8,15),m('Goblet squat',true,8,15),m('Split squat lesté (kettlebell)',true,8,12),m('Pistol squat sur box',false,5,10),m('Pistol squat assisté',false,5,10),m('Pistol squat strict',false,5,10)],
+    hinge:[m('Soulevé de terre roumain 1 jambe, poids du corps',false,8,15),m('Soulevé de terre roumain kettlebell',true,8,15),m('Soulevé de terre roumain B-stance',true,8,12),m('Soulevé de terre roumain 1 jambe (KB, appui main)',true,8,12)],
+    pushV:[m('Pompe piquée mains surélevées'),m('Press kettlebell 1 bras',true),m('Pompe piquée'),m('Pompe piquée, pieds surélevés',false,5,10)],
+    pullH:[m('Row aux anneaux, incliné',false,8,15),m('Row aux anneaux, corps horizontal',false,8,15),m('Row aux anneaux, pieds surélevés'),m('Row 1 bras aux anneaux',false,5,10)]
+  };
+  const initial={pullV:1,pushH:2,squat:3,hinge:2,pushV:1,pullH:0};
+  function normalize(){if(!S.coach||typeof S.coach!=='object')S.coach={};if(!Array.isArray(S.coach.weights))S.coach.weights=[];S.coach.moves=S.coach.moves||{};}
+  function parse(raw){if(!raw.trim())return null;const a=raw.trim().split(/[,; ]+/).map(Number);return a.every(x=>Number.isFinite(x)&&x>0&&x<=100)?[...new Set(a)].sort((a,b)=>a-b):null;}
+  const norm0=normalizeFixed;normalizeFixed=function(){norm0();normalize();};
+  function assessed(p){return S.history.some(h=>h.calibration&&h.d>=S.coach.started&&h.sets?.some(x=>x.pat===p&&Number.isInteger(x.rir)));}
+  function sync(){
+    normalize();const c=S.coach;if(!c.started||!c.weights.length)return;
+    for(const p of order){
+      const ladder=L[p];
+      if(!c.moves[p]||!ladder[c.moves[p].i]){
+        const candidates=ladder.map((st,i)=>({i,st,point:strengthPoints(S.history,st.n).at(-1)})).filter(x=>x.point&&(x.st.kb?c.weights.includes(x.point.w):x.point.w===0)).sort((a,b)=>b.point.d-a.point.d);
+        const best=candidates[0],i=best?.i??initial[p],st=ladder[i];
+        c.moves[p]={i,w:best?.point.w??(st.kb?c.weights[0]:0),since:c.started-1,checked:0,reason:best?'Historique V2 : point de départ.':'Test de départ.',blocked:false};
+      }
+      let a=c.moves[p],st=ladder[a.i];
+      if(st.kb&&!c.weights.includes(a.w))a={...a,w:c.weights[0],since:Date.now(),reason:'Matériel modifié.'};
+      a=coachDecision(a,st,ladder,c.weights,S.history,String(S.fixedSetup[st.n]||'').trim());
+      c.moves[p]=a;st=ladder[a.i];S.fixedProgram[p]=st.n;S.fixedWeights[st.n]=a.w;
+    }
+    if(!c.calibrated&&order.every(p=>assessed(p)||c.moves[p].blocked))c.calibrated=true;
+    save();
+  }
+  const oldPlan=fixedPlan;
+  fixedPlan=function(){
+    sync();const c=S.coach;if(!c.started)return;
+    const test=!c.calibrated,ex=order.filter(p=>!c.moves[p].blocked&&(!test||!assessed(p))).map(p=>{
+      const a=c.moves[p],st=L[p][a.i],e=LIB[p].flat().find(x=>x.n===st.n),max=a.max||st.max,sets=test?1:3;
+      return {...e,pat:p,lvl:a.i+1,min:st.min,max,sets,rest:120,setup:String(S.fixedSetup[st.n]||'').trim(),reps:sets+' × '+st.min+'–'+max+(/\/ (côté|jambe)/.test(e.reps)?' / côté':'')};
+    });
+    if(!ex.length){wod=null;return;}
+    const seq=test?ex.map((_,i)=>({i,set:1,rest:i===ex.length-1?0:90})):fixedSeq(ex);
+    wod={mode:'force',kind:'fixed',coach:true,calibration:test,ex,seq,weights:Object.fromEntries(ex.map(e=>[e.n,c.moves[e.pat].w])),plannedMinutes:test?25:45,rest:120};paintWod();
+  };
+  const home0=paintHome;
+  paintHome=function(){
+    home0();if(S.mode!=='force')return;
+    normalize();const c=S.coach,ov=document.getElementById('fixedOverview'),gen=document.getElementById('gen');
+    if(run){ov.classList.add('hide');return;}
+    if(!c.started){ov.innerHTML=`<div class="card"><div class="eyebrow">COACH ADAPTATIF</div><div class="h" style="margin:8px 0">Ton matériel</div><p>Poids de tes kettlebells individuelles (ex. 8, 12, 16). Pas la somme de deux. Le coach choisira parmi ces charges.</p><input id="coachInventory" class="fixedInput" placeholder="8, 12, 16" value="${c.weights.join(', ')}"><button class="btn" data-coach-start>ENREGISTRER ET TESTER</button><p style="margin-top:8px">Une série par mouvement, sans échec. Arrête-toi avec environ 2 reps en réserve, ou au maximum indiqué.</p></div>`;gen.classList.add('hide');return;}
+    sync();const test=!c.calibrated,available=order.filter(p=>!c.moves[p].blocked&&(!test||!assessed(p)));
+    gen.classList.toggle('hide',!available.length);gen.textContent=test?'LANCER LE TEST →':'VOIR MA SÉANCE →';
+    ov.innerHTML=`<div class="card"><div class="eyebrow">${test?'ÉVALUATION INITIALE':'COACH · FULL BODY'}</div><div class="h" style="margin:8px 0">${test?'Ton test de niveau':'Ta prochaine séance'}</div><p>${test?'1 série par mouvement · 15–25 min environ':'3 séries par mouvement · 40–50 min environ'}</p>${order.map(p=>{const a=c.moves[p],st=L[p][a.i];return `<div style="padding:9px 0;border-bottom:1px solid var(--line-soft)"><b>${escapeHtml(st.n)}</b><p>${a.blocked?'Suspendu : douleur':(st.kb?a.w+' kg · ':'')+st.min+'–'+(a.max||st.max)+' reps'}</p><div class="last-dose">${escapeHtml(a.reason||'')}</div></div>`;}).join('')}</div>`;
+  };
+  document.getElementById('fixedOverview').onclick=e=>{
+    if(!e.target.closest('[data-coach-start]'))return;const a=parse(document.getElementById('coachInventory').value);
+    if(!a){toast('Indique tes poids, séparés par des virgules.');return;}
+    S.coach={weights:a,started:Date.now(),moves:{},calibrated:false};save();paintHome();
+  };
+  const gen0=document.getElementById('gen').onclick;
+  document.getElementById('gen').onclick=()=>{if(!run&&S.mode==='force'){if(!S.coach.started)return;fixedPlan();if(wod)show('wod');return;}gen0();};
+  const preview0=paintWodForce;
+  paintWodForce=function(){
+    if(!wod.coach){preview0();return;}
+    document.getElementById('seanceTitle').textContent=wod.calibration?'TEST DE NIVEAU':'FULL BODY · COACH';
+    document.getElementById('seanceMeta').textContent=wod.calibration?'1 SÉRIE / MOUVEMENT':'3 SÉRIES / MOUVEMENT';
+    document.getElementById('wodList').innerHTML=warmupCard()+wod.ex.map((e,i)=>`<div class="ex"><div class="body"><div class="patname">${PATTERNS.find(p=>p.id===e.pat).short}</div><div class="nm">${escapeHtml(e.n)}</div><div class="dose">${escapeHtml(e.reps)}${e.eq.includes('kb')?' · '+wod.weights[e.n]+' kg':''}</div><div class="last-dose">${escapeHtml(S.coach.moves[e.pat].reason||'')}</div>${/anneaux|assisté|box|surélev/i.test(e.n)?`<label class="dose">Repère (hauteur, assistance)<input class="fixedInput" data-fixed-setup="${i}" maxlength="100" value="${escapeHtml(e.setup)}" placeholder="Même réglage à chaque séance"></label>`:''}${cueDetails(e)}</div>${exerciseActions(e,i,false)}</div>`).join('');
+  };
+  const log0=paintSetLog;
+  paintSetLog=function(e){
+    log0(e);if(!wod.coach)return;const hint=document.getElementById('loadHint');
+    if(wod.calibration)hint.textContent=`Arrête-toi vers 2 reps en réserve ou à ${e.max} reps. Note le résultat réel.`;
+    if(/\/ (côté|jambe)/.test(e.reps))hint.textContent+=' Fais les deux côtés, note le plus faible.';
+    document.getElementById('setlog').insertAdjacentHTML('beforeend','<div style="grid-column:1/-1;text-align:center"><button class="chip" data-coach-pain>Douleur — arrêter ce mouvement</button></div>');
+    if(!e.eq.includes('kb'))document.getElementById('setlog').querySelectorAll('[data-log^="wt:"]').forEach(b=>b.disabled=true);
+  };
+  const box=document.getElementById('setlog'),click0=box.onclick;
+  box.onclick=function(ev){
+    if(wod?.coach&&run?.stage==='main'&&!run.rest&&!run.paused){
+      if(ev.target.closest('[data-coach-pain]')){if(!confirm('Suspendre ce mouvement ?'))return;const e=curEx();run.pain=[...new Set([...(run.pain||[]),e.n])];skipExercise();persistSession();return;}
+      const b=ev.target.closest('[data-log^="wt:"]');
+      if(b){if(!curEx().eq.includes('kb'))return;const a=S.coach.weights,dir=Number(b.dataset.log.split(':')[1]),next=dir>0?a.find(x=>x>run.curWeight):a.filter(x=>x<run.curWeight).at(-1);
+      if(next!==undefined){run.curWeight=run.w[curStep().i]=next;run.rir=null;paintSetLog(curEx());persistSession();}return;}
+    }click0(ev);
+  };
+  const done0=document.getElementById('doneSet').onclick;
+  document.getElementById('doneSet').onclick=()=>{
+    if(wod?.coach&&run?.stage==='main'&&!run.rest&&!run.paused){
+      if(!Number.isInteger(run.rir)){toast('Indique les répétitions en réserve (0 à 3+).');return;}
+      if(run.curReps===0){if(run.rir!==0){toast('Pour 0 répétition, indique RIR 0.');return;}primaryAction();return;}
+    }done0();
+  };
+  const lvl0=paintLvl;
+  paintLvl=function(){lvl0();if(!S.coach.started)return;document.getElementById('settingsModes').insertAdjacentHTML('afterbegin',`<div class="card"><div class="eyebrow">COACH · MATÉRIEL</div><input class="fixedInput" id="coachEdit" value="${S.coach.weights.join(', ')}"><button class="chip" data-coach-update>Mettre à jour</button><button class="chip" data-coach-reset>Refaire le test</button>${order.filter(p=>S.coach.moves[p]?.blocked).map(p=>`<p>${escapeHtml(L[p][S.coach.moves[p].i].n)} : suspendu</p><button class="chip" data-coach-resume="${p}">Réévaluer sans douleur</button>`).join('')}</div>`);};
+  const sm=document.getElementById('settingsModes'),sm0=sm.onclick;
+  sm.onclick=function(ev){
+    if(run)return;
+    if(ev.target.closest('[data-coach-update]')){const a=parse(document.getElementById('coachEdit').value);if(!a){toast('Poids invalides.');return;}S.coach.weights=a;sync();paintLvl();return;}
+    if(ev.target.closest('[data-coach-reset]')){if(!confirm('Refaire le test ? Historique conservé.'))return;S.coach={weights:S.coach.weights,started:Date.now(),moves:{},calibrated:false};save();paintHome();show('home');return;}
+    const b=ev.target.closest('[data-coach-resume]');if(b){if(!confirm('Tu peux reprendre sans douleur ? Si elle persiste, demande un avis professionnel.'))return;const p=b.dataset.coachResume,i=Math.max(0,S.coach.moves[p].i-1),st=L[p][i];S.coach.moves[p]={i,w:st.kb?S.coach.weights[0]:0,since:Date.now(),checked:0,reason:'Reprise prudente.',blocked:false};save();paintLvl();return;}sm0(ev);
+  };
+}
+installCoach();
 }
 strengthUpgrade();
 (()=>{
