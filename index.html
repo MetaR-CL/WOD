@@ -2222,7 +2222,7 @@ function mergeState(a,b){
   history.forEach(h=>(h.sets||[]).forEach(s=>{ if(s&&s.weight!=null&&h.kind!=='fixed') weights[s.name]=s.weight; }));
   const last=s=>(s.history||[]).reduce((m,h)=>Math.max(m,h.d||0),0);
   const fresh=last(b)>=last(a)?b:a, stale=fresh===b?a:b;
-  return {...stale,...fresh,history,weights,levels:{...(stale.levels||{}),...(fresh.levels||{})}};
+  return {...stale,...fresh,history,weights,fixedWeights:{...(stale.fixedWeights||{}),...(fresh.fixedWeights||{})},levels:{...(stale.levels||{}),...(fresh.levels||{})}};
 }
 document.getElementById('v-help').onclick=e=>{
   const b=e.target.closest('[data-testsound]');if(!b)return;
@@ -2399,8 +2399,11 @@ function strengthUpgrade(){
   const logBox=document.getElementById('setlog'),oldLogClick=logBox.onclick;
   logBox.onclick=function(ev){
     const b=ev.target.closest('[data-rir]');if(b&&wod.kind==='fixed'){run.rir=+b.dataset.rir;paintSetLog(curEx());persistSession();return;}
+    if(wod.kind==='fixed'&&ev.target.closest('[data-log]'))run.rir=null;
     oldLogClick(ev);
   };
+  const oldPrimary=primaryAction;
+  document.getElementById('doneSet').onclick=()=>{if(wod?.kind==='fixed'&&run?.stage==='main'&&!run.rest&&!run.paused&&run.curReps===0){toast('Aucune répétition : utilise Passer ou renseigne tes reps.');return;}oldPrimary();};
   const oldLog=logSet;
   logSet=function(e){
     if(wod.kind!=='fixed'){oldLog(e);return;}
@@ -2409,6 +2412,11 @@ function strengthUpgrade(){
   const oldStats=paintStats;
   paintStats=function(){
     oldStats();
+    const week=weeklyCounts(10); // keep existing regularity chart, but count strength only below
+    const start=weekStart(Date.now());
+    const counts=week.map((_,i)=>{const lo=shiftWeek(start,i-9),hi=shiftWeek(lo,1);return S.history.filter(h=>h.mode==='force'&&h.completed!==false&&h.d>=lo&&h.d<hi).length;});
+    const max=Math.max(2,...counts);
+    document.getElementById('statsFreq').innerHTML=`<div class="card"><div class="eyebrow">MUSCULATION · 10 DERNIÈRES SEMAINES</div><div class="freqbars">${counts.map(n=>`<div class="freqcol"><div class="freqbar" style="height:${n?Math.max(10,n/max*100):3}%"></div><div class="freqn">${n}</div></div>`).join('')}</div></div>`;
     const total=S.history.filter(h=>h.mode==='force'&&h.completed!==false&&new Date(h.d).getFullYear()===new Date().getFullYear()).length;
     document.getElementById('statsSummary').innerHTML=`<div class="card"><div class="eyebrow">OBJECTIF ANNUEL · ${new Date().getFullYear()}</div><div class="h" style="margin:10px 0">${total} / 100 séances</div><div class="progress"><div class="progressBar" style="width:${Math.min(100,total)}%"></div></div><p style="margin-top:12px">Deux séances de musculation par semaine.</p></div>`;
     const allNames=[...new Set([...order.map(p=>S.fixedProgram[p]),...S.history.filter(h=>h.kind==='fixed').flatMap(h=>(h.sets||[]).map(x=>x.name))])];
@@ -2417,12 +2425,14 @@ function strengthUpgrade(){
       if(!last)return `<div class="card"><div class="nm">${escapeHtml(name)}</div><p>Pas encore de référence complète.</p></div>`;
       const same=strengthComparable(points,last.w,last.setup),first=same[0],best=Math.max(...same.map(p=>p.total)),delta=last.total-first.total;
       const groups=[...new Set(points.map(p=>JSON.stringify([p.w,p.setup])))];
-      return `<div class="card"><div class="row"><b>${escapeHtml(name)}</b><span class="meta">${last.w} kg</span></div><p>${escapeHtml(last.setup||'Configuration habituelle')} · ${last.reps.join(' / ')} reps</p><div class="row" style="margin:10px 0"><b>${last.total} reps</b><span style="color:${delta>0?'var(--rest)':'var(--text-dim)'}">${same.length>1?(delta>0?'+':'')+delta+' reps':'Référence'}</span></div>${same.length>1?sparkline(same.map(p=>({w:p.total}))):''}<p>Record à cette charge : ${best} reps · ${same.length} séance(s)</p><details><summary class="meta" style="padding:10px 0">Historique des charges et variantes</summary>${groups.map(k=>{const [w,setup]=JSON.parse(k),g=strengthComparable(points,w,setup);return `<p style="margin-bottom:7px">${w} kg · ${escapeHtml(setup||'Habituel')} : ${g.map(p=>p.total).join(' → ')} reps</p>`;}).join('')}</details></div>`;
+      return `<div class="card"><div class="row"><b>${escapeHtml(name)}</b><span class="meta">${last.w} kg</span></div><p>${escapeHtml(last.setup||'Configuration habituelle')} · ${last.reps.join(' / ')} reps</p><div class="row" style="margin:10px 0"><b>${last.total} reps</b><span style="color:${delta>0?'var(--rest)':'var(--text-dim)'}">${same.length>1?(delta>0?'+':'')+delta+' reps':'Référence'}</span></div>${same.length>1?sparkline(same.map(p=>({w:p.total}))):''}<p>Record à cette charge : ${best} reps · ${same.length} séance(s) · RIR ${last.rir.map(n=>n==null?'—':n===3?'3+':n).join(' / ')}</p><details><summary class="meta" style="padding:10px 0">Historique des charges et variantes</summary>${groups.map(k=>{const [w,setup]=JSON.parse(k),g=strengthComparable(points,w,setup);return `<p style="margin-bottom:7px">${w} kg · ${escapeHtml(setup||'Habituel')} : ${g.map(p=>p.total).join(' → ')} reps</p>`;}).join('')}</details></div>`;
     }).join('');
   };
   const oldLvl=paintLvl;
   paintLvl=function(){oldLvl();document.getElementById('settingsModes').innerHTML=`<div class="card"><div class="eyebrow">AUTRES MODES</div><div class="chips" style="margin-top:9px">${MODES.map(m=>`<button class="chip" data-settings-mode="${m.id}" aria-pressed="${S.mode===m.id}">${m.l}</button>`).join('')}</div><div class="chips" style="margin-top:10px"><button class="chip" data-open-view="hist">Historique / export</button><button class="chip" data-open-view="help">Aide</button></div><p style="margin-top:9px">Modifie les variantes et repères du programme dans l'aperçu de la séance.</p></div>`;};
   document.getElementById('settingsModes').onclick=e=>{const m=e.target.closest('[data-settings-mode]'),v=e.target.closest('[data-open-view]');if(m&&!run){S.mode=m.dataset.settingsMode;save();paintHome();show('home');}else if(v)show(v.dataset.openView);};
+  const tabs=document.querySelector('nav.tabs');tabs.insertBefore(tabs.querySelector('[data-v="stats"]'),tabs.querySelector('[data-v="lvl"]'));
+  document.getElementById('v-help').querySelector('.list').insertAdjacentHTML('afterbegin',`<div class="card"><p><b>Full body fixe (V2).</b> Les anciennes consignes ci-dessous décrivent les modes historiques. En Force, choisis tes charges et tes variantes dans l’aperçu, puis répète les mêmes 6 mouvements. Les charges kettlebell sont totales (deux de 16 kg = 32 kg), les autres représentent le lest ajouté. Pour un exercice unilatéral, note les répétitions du côté le plus faible. Garde les mêmes repères d’installation, amplitude et repos ; change le repère si tu modifies la difficulté. Le graphique compare les groupes de trois séries à même charge et repère. Deux références valides au haut de la fourchette avec au moins 1 rep en réserve donnent une suggestion, jamais une hausse automatique. Le RIR est facultatif, mais nécessaire pour cette suggestion. Exporte tes données avant une mise à jour.</p></div>`);
   const oldShow=show;
   show=function(v){oldShow(v);if(v==='hist'||v==='help')document.querySelector('nav.tabs [data-v="lvl"]').classList.add('on');};
 }
