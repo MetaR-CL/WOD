@@ -1,4 +1,4 @@
-const CACHE_NAME = 'seance-v29-strength';
+const CACHE_NAME = 'seance-v30-coach';
 const CORE_ASSETS = [
   './',
   './index.html',
