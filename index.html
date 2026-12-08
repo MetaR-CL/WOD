@@ -2027,7 +2027,7 @@ function paintHist(){
     `<button class="chip" data-filter="${id}" aria-pressed="${historyFilter===id}">${label}</button>`).join('');
   const history=S.history.filter(h=>historyFilter==='all'||h.mode===historyFilter).slice().reverse();
   document.getElementById('histList').innerHTML=history.length?history.map(h=>
-    `<details class="history-entry"><summary><span class="badge ${h.mode==='vo2'?'vo2':h.mode==='mobility'?'mobility':'force'}">${h.mode==='vo2'?'VO2MAX':h.mode==='mobility'?'MOBILITÉ':'FORCE'}</span><div>
+    `<details class="history-entry"><summary><span class="badge ${h.mode==='vo2'?'vo2':h.mode==='mobility'?'mobility':'force'}">${h.mode==='vo2'?'VO2MAX':h.mode==='mobility'?'MOBILITÉ':h.calibration?'TEST':'FORCE'}</span><div>
     <div class="d">${new Date(h.d).toLocaleDateString('fr-CH',{day:'numeric',month:'long'})}${h.completed===false?' <span class="partial-label">PARTIELLE</span>':''}</div>
     <div class="m">${historyDuration(h)}${h.rpe?' · RPE '+h.rpe:''}${h.sets?.length?' · '+h.sets.length+' séries':''}</div></div></summary>
     <div class="history-detail">${h.elapsedSeconds!=null?`<p class="meta" style="margin-bottom:12px">${h.plannedDur} min prévues · ${h.kind==='lourd'?'Lourd':h.kind==='volume'?'Volume':lastSessionLabel(h)}</p>`:''}
@@ -2374,7 +2374,7 @@ function strengthUpgrade(){
   const oldGenerate=generate;
   generate=function(){if(S.mode==='force')fixedPlan();else oldGenerate();};
   const oldLabel=lastSessionLabel;
-  lastSessionLabel=function(h){return h.kind==='fixed'?'FULL BODY':oldLabel(h);};
+  lastSessionLabel=function(h){return h.calibration?'TEST DE NIVEAU':h.kind==='fixed'?'FULL BODY':oldLabel(h);};
   const oldPaint=paintWodForce;
   paintWodForce=function(){
     if(wod.kind!=='fixed'){oldPaint();return;}
@@ -2538,12 +2538,12 @@ function installCoach(){
     if(!wod.coach){preview0();return;}
     document.getElementById('seanceTitle').textContent=wod.calibration?'TEST DE NIVEAU':'FULL BODY · COACH';
     document.getElementById('seanceMeta').textContent=wod.calibration?'1 SÉRIE / MOUVEMENT':'3 SÉRIES / MOUVEMENT';
-    document.getElementById('wodList').innerHTML=warmupCard()+wod.ex.map((e,i)=>`<div class="ex"><div class="body"><div class="patname">${PATTERNS.find(p=>p.id===e.pat).short}</div><div class="nm">${escapeHtml(e.n)}</div><div class="dose">${escapeHtml(e.reps)}${e.eq.includes('kb')?' · '+wod.weights[e.n]+' kg':''}</div><div class="last-dose">${escapeHtml(S.coach.moves[e.pat].reason||'')}</div>${/anneaux|assisté|box|surélev/i.test(e.n)?`<label class="dose">Repère (hauteur, assistance)<input class="fixedInput" data-fixed-setup="${i}" maxlength="100" value="${escapeHtml(e.setup)}" placeholder="Ex. anneaux 60 cm, pieds au repère"></label>`:''}${cueDetails(e)}</div>${exerciseActions(e,i,false)}</div>`).join('');
+    document.getElementById('wodList').innerHTML=warmupCard()+wod.ex.map((e,i)=>`<div class="ex"><div class="body"><div class="patname">${PATTERNS.find(p=>p.id===e.pat).short}</div><div class="nm">${escapeHtml(e.n)}</div><div class="dose">${escapeHtml(e.reps)}${e.eq.includes('kb')?' · '+wod.weights[e.n]+' kg':''}</div><div class="last-dose">${escapeHtml(S.coach.moves[e.pat].reason||'')}</div>${/anneaux|assisté|box|surélev|appui|B-stance/i.test(e.n)?`<label class="dose">Repère (hauteur, assistance)<input class="fixedInput" data-fixed-setup="${i}" maxlength="100" value="${escapeHtml(e.setup)}" placeholder="Ex. anneaux 60 cm, pieds au repère"></label>`:''}${cueDetails(e)}</div>${exerciseActions(e,i,false)}</div>`).join('');
   };
   const log0=paintSetLog;
   paintSetLog=function(e){
     log0(e);if(!wod.coach)return;const hint=document.getElementById('loadHint');
-    if(wod.calibration)hint.textContent=`Arrête-toi vers 2 reps en réserve ou à ${e.max} reps. Note le résultat réel.`;
+    if(wod.calibration)hint.textContent=`Arrête-toi vers 2 reps en réserve ou à ${e.max} reps. Corrige le compteur au résultat réel.`;
     const b=document.getElementById('setlog');b.innerHTML=b.innerHTML.replace('Reps en réserve (facultatif)','Reps en réserve (obligatoire)');
     if(/\/ (côté|jambe)/.test(e.reps))hint.textContent+=' Fais les deux côtés, note le plus faible.';
     document.getElementById('setlog').insertAdjacentHTML('beforeend','<div style="grid-column:1/-1;text-align:center"><button class="chip" data-coach-pain>Douleur — arrêter ce mouvement</button></div>');
@@ -2566,6 +2566,8 @@ function installCoach(){
     }done0();
   };
   document.getElementById('v-help').querySelector('.list').insertAdjacentHTML('afterbegin','<div class="card"><p><b>Coach adaptatif V3.</b> Renseigne tes kettlebells individuelles, réalise le test de départ sans échec, puis suis le programme. Le RIR est obligatoire pour le coach. Les charges proposées sont celles de tes kettlebells individuelles. Les progressions sont indicatives : une nouvelle variante implique une nouvelle référence. Arrête un mouvement douloureux. Les anciennes consignes ci-dessous décrivent les modes précédents.</p></div>');
+  const stats0=paintStats;
+  paintStats=function(){stats0();if(!S.coach?.started)return;sync();document.getElementById('statsWeights').insertAdjacentHTML('afterbegin',`<div class="card"><div class="eyebrow">TON NIVEAU PAR MOUVEMENT</div><p style="margin:8px 0">Étapes indicatives propres à chaque famille, pas un classement absolu de force.</p>${order.map(p=>{const a=S.coach.moves[p],st=L[p][a.i];return `<div style="padding:8px 0;border-top:1px solid var(--line-soft)"><b>${escapeHtml(PATTERNS.find(q=>q.id===p).short)}</b><p>${escapeHtml(st.n)}${st.kb?' · '+a.w+' kg':''}</p><div class="last-dose">${a.blocked?'Suspendu':`Étape ${a.i+1}/${L[p].length} · ${st.min}–${a.max||st.max} reps`}</div></div>`;}).join('')}</div>`);};
   const lvl0=paintLvl;
   paintLvl=function(){lvl0();if(!S.coach.started)return;document.getElementById('settingsModes').insertAdjacentHTML('afterbegin',`<div class="card"><div class="eyebrow">COACH · MATÉRIEL</div><input class="fixedInput" id="coachEdit" value="${S.coach.weights.join(', ')}"><button class="chip" data-coach-update>Mettre à jour</button><button class="chip" data-coach-reset>Refaire le test</button>${order.filter(p=>S.coach.moves[p]?.blocked).map(p=>`<p>${escapeHtml(L[p][S.coach.moves[p].i].n)} : suspendu</p><button class="chip" data-coach-resume="${p}">Réévaluer sans douleur</button>`).join('')}</div>`);};
   const sm=document.getElementById('settingsModes'),sm0=sm.onclick;
