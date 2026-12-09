@@ -2491,7 +2491,7 @@ function installCoach(){
   const add=(p,n,eq,reps,cue)=>LIB[p][0].push({n,eq,reps,cue});
   add('pullV','Traction assistée avec les pieds',['barre','anneaux'],'3 × 6','Support stable sous les pieds, assistance constante et minimale.');
   add('squat','Pistol squat sur box',['rien'],'3 × 6 / jambe','Support stable à hauteur fixe. Contrôle la descente, sans élan.');
-  add('squat','Pistol squat strict',['rien'],'3 × 6 / jambe','Talon au sol, amplitude confortable, contrôle sans douleur.');
+  add('squat','Pistol squat strict',['rien'],'3 × 6 / jambe','Sans box, sans appui : descends sur une jambe, l’autre tendue devant. Talon au sol, amplitude contrôlée et sans douleur, sans élan. Fais les deux jambes.');
   add('hinge','Soulevé de terre roumain B-stance',['kb'],'3 × 8 / jambe','Pied arrière en béquille, hanches en arrière, jambe avant chargée.');
   add('hinge','Soulevé de terre roumain 1 jambe (KB, appui main)',['kb'],'3 × 8 / jambe','Une main sur un support stable, KB dans l’autre, bassin de niveau.');
   add('pullH','Rowing unilatéral kettlebell avec appui',['kb'],'3 × 8 / côté','Main libre sur un support stable, dos neutre, tire le coude vers la hanche. Fais les deux côtés.');
@@ -2505,19 +2505,30 @@ function installCoach(){
     pushV:[m('Pompe piquée mains surélevées'),m('Press kettlebell 1 bras',true),m('Pompe piquée'),m('Pompe piquée, pieds surélevés',false,5,10)],
     pullH:[m('Row aux anneaux, incliné',false,8,15),m('Row aux anneaux, corps horizontal',false,8,15,'vest'),m('Row aux anneaux, pieds surélevés',false,6,12,'vest'),m('Row 1 bras aux anneaux',false,5,10),m('Rowing unilatéral kettlebell avec appui',true,8,15)]
   };
-  const initial={pullV:1,pushH:2,squat:3,hinge:2,pushV:1,pullH:4};
+  const initial={pullV:1,pushH:2,squat:5,hinge:2,pushV:1,pullH:4};
   function normalize(){if(!S.coach||typeof S.coach!=='object')S.coach={};if(!Array.isArray(S.coach.weights))S.coach.weights=[];S.coach.weights=[...new Set(S.coach.weights.filter(x=>Number.isFinite(x)&&x>0&&x<=100))].sort((a,b)=>a-b);if(!S.coach.weights.length)S.coach.started=0;S.coach.moves=S.coach.moves||{};const clean=a=>[...new Set((Array.isArray(a)?a:[]).filter(x=>Number.isFinite(x)&&x>0&&x<=50))].sort((a,b)=>a-b);S.coach.lest={vest:clean(S.coach.lest?.vest),belt:clean(S.coach.lest?.belt)};if(typeof S.coach.dips!=='boolean')S.coach.dips=true;}
   function parse(raw){if(!raw.trim())return null;const a=raw.trim().split(/[,; ]+/).map(Number);return a.every(x=>Number.isFinite(x)&&x>0&&x<=100)?[...new Set(a)].sort((a,b)=>a-b):null;}
   const norm0=normalizeFixed;normalizeFixed=function(){norm0();normalize();};
   function available(p){return p==='pushH'&&!S.coach.dips?L[p].slice(0,4):L[p];}
-  function assessed(p){return S.history.some(h=>h.calibration&&h.d>=S.coach.started&&h.sets?.some(x=>x.pat===p&&Number.isInteger(x.rir)));}
+  function assessed(p){const c=S.coach,cutoff=p==='squat'?Math.max(c.started,c.squatAssessmentSince||0):c.started;return S.history.some(h=>h.calibration&&h.d>=cutoff&&h.sets?.some(x=>x.pat===p&&Number.isInteger(x.rir)));}
   function sync(){
     normalize();const c=S.coach;if(!c.started||!c.weights.length)return;
+    // One-time migration: start with the strict pistol, not the box/assisted variant.
+    // Preserve all recorded sessions, and never override a pain suspension or a later regression.
+    if(!c.strictPistolV1&&!run){
+      const a=c.moves.squat;
+      if(!a?.blocked&&a?.i!==5){
+        const now=Date.now();
+        c.moves.squat={i:5,w:0,since:now,checked:0,reason:'Pistol squat strict : nouvelle référence sans appui ni box.',blocked:false};
+        if(!c.calibrated)c.squatAssessmentSince=now;
+      }
+      c.strictPistolV1=true;
+    }
     for(const p of order){
       const ladder=available(p);
       if(!c.moves[p]||!ladder[c.moves[p].i]){
         const candidates=ladder.map((st,i)=>({i,st,point:strengthPoints(S.history,st.n).at(-1)})).filter(x=>x.point&&(coachLoads(x.st,c.weights,c.lest).includes(x.point.w))).sort((a,b)=>b.point.d-a.point.d);
-        const best=candidates[0],i=best?.i??initial[p],st=ladder[i];
+        const best=p==='squat'?candidates.find(x=>x.i===5):candidates[0],i=best?.i??initial[p],st=ladder[i];
         c.moves[p]={i,w:best?.point.w??(st.kb?c.weights[0]:0),since:c.started-1,checked:0,reason:best?'Historique V2 : point de départ.':'Test de départ.',blocked:false};
       }
       let a=c.moves[p],st=ladder[a.i];
