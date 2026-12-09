@@ -628,7 +628,7 @@ hinge:[
  ],
  [
   {n:"Swing 2 mains",eq:['kb'],reps:"3 × 15",cue:"C'est une charnière, pas un squat. Le KB flotte, tu ne le lèves pas avec les bras."},
-  {n:"Soulevé de terre roumain 1 jambe (kettlebell)",eq:['kb'],reps:"3 × 8 / jambe",cue:"Genou d'appui légèrement fléchi, KB près du tibia. La hanche du côté libre reste haute, pas de rotation du bassin."},
+  {n:"Soulevé de terre roumain 1 jambe (kettlebell)",eq:['kb'],reps:"3 × 8 / jambe",cue:"Une jambe au sol, genou légèrement fléchi, autre jambe en arrière. KB près du tibia, bassin de niveau, dos neutre. Fais les deux côtés sans élan. Si l’équilibre te limite, utilise la variante avec appui."},
   {n:"Hip thrust",eq:['rien'],reps:"3 × 12",cue:"Haut du dos calé sur un canapé ou un banc, pieds à plat. Menton rentré, côtes basses. Monte jusqu'à ce que le buste soit parallèle au sol, sans cambrer."},
   {n:"Leg curl aux sliders",eq:['rien'],reps:"3 × 8",cue:"Sur le dos, talons sur des chaussettes ou une serviette sur un sol lisse. Monte en pont, tends les jambes en glissant, ramène sans laisser le bassin retomber. L'étape qui manquait entre le pont fessier et le Nordic curl."}
  ],
@@ -2501,16 +2501,16 @@ function installCoach(){
     pullV:[m('Traction assistée avec les pieds'),m('Traction stricte',false,5,10,'pull')],
     pushH:[m('Pompe mains surélevées',false,8,15),m('Pompe au sol',false,8,15,'vest'),m('Pompe aux anneaux, pieds au sol',false,8,15,'vest'),m('Pompe aux anneaux, pieds surélevés',false,6,12,'vest'),m('Dips complets',false,6,12,'pull')],
     squat:[m('Split squat, poids du corps',false,8,15),m('Goblet squat',true,8,15),m('Split squat lesté (kettlebell)',true,8,12),m('Pistol squat sur box',false,5,10),m('Pistol squat assisté',false,5,10),m('Pistol squat strict',false,5,10,'vest')],
-    hinge:[m('Soulevé de terre roumain 1 jambe, poids du corps',false,8,15),m('Soulevé de terre roumain kettlebell',true,8,15),m('Soulevé de terre roumain B-stance',true,8,12),m('Soulevé de terre roumain 1 jambe (KB, appui main)',true,8,12)],
+    hinge:[m('Soulevé de terre roumain 1 jambe, poids du corps',false,8,15),m('Soulevé de terre roumain kettlebell',true,8,15),m('Soulevé de terre roumain B-stance',true,8,12),m('Soulevé de terre roumain 1 jambe (KB, appui main)',true,8,12),m('Soulevé de terre roumain 1 jambe (kettlebell)',true,8,12)],
     pushV:[m('Pompe piquée mains surélevées'),m('Press kettlebell 1 bras',true),m('Pompe piquée'),m('Pompe piquée, pieds surélevés',false,5,10)],
     pullH:[m('Row aux anneaux, incliné',false,8,15),m('Row aux anneaux, corps horizontal',false,8,15,'vest'),m('Row aux anneaux, pieds surélevés',false,6,12,'vest'),m('Row 1 bras aux anneaux',false,5,10),m('Rowing unilatéral kettlebell avec appui',true,8,15)]
   };
-  const initial={pullV:1,pushH:2,squat:5,hinge:2,pushV:1,pullH:4};
+  const initial={pullV:1,pushH:2,squat:5,hinge:4,pushV:1,pullH:4};
   function normalize(){if(!S.coach||typeof S.coach!=='object')S.coach={};if(!Array.isArray(S.coach.weights))S.coach.weights=[];S.coach.weights=[...new Set(S.coach.weights.filter(x=>Number.isFinite(x)&&x>0&&x<=100))].sort((a,b)=>a-b);if(!S.coach.weights.length)S.coach.started=0;S.coach.moves=S.coach.moves||{};const clean=a=>[...new Set((Array.isArray(a)?a:[]).filter(x=>Number.isFinite(x)&&x>0&&x<=50))].sort((a,b)=>a-b);S.coach.lest={vest:clean(S.coach.lest?.vest),belt:clean(S.coach.lest?.belt)};if(typeof S.coach.dips!=='boolean')S.coach.dips=true;}
   function parse(raw){if(!raw.trim())return null;const a=raw.trim().split(/[,; ]+/).map(Number);return a.every(x=>Number.isFinite(x)&&x>0&&x<=100)?[...new Set(a)].sort((a,b)=>a-b):null;}
   const norm0=normalizeFixed;normalizeFixed=function(){norm0();normalize();};
   function available(p){return p==='pushH'&&!S.coach.dips?L[p].slice(0,4):L[p];}
-  function assessed(p){const c=S.coach,cutoff=p==='squat'?Math.max(c.started,c.squatAssessmentSince||0):c.started;return S.history.some(h=>h.calibration&&h.d>=cutoff&&h.sets?.some(x=>x.pat===p&&Number.isInteger(x.rir)));}
+  function assessed(p){const c=S.coach,cutoff=Math.max(c.started,p==='squat'?c.squatAssessmentSince||0:p==='hinge'?c.hingeAssessmentSince||0:0);return S.history.some(h=>h.calibration&&h.d>=cutoff&&h.sets?.some(x=>x.pat===p&&Number.isInteger(x.rir)));}
   function sync(){
     normalize();const c=S.coach;if(!c.started||!c.weights.length)return;
     // One-time migration: start with the strict pistol, not the box/assisted variant.
@@ -2524,11 +2524,23 @@ function installCoach(){
       }
       c.strictPistolV1=true;
     }
+    // Prefer the single-leg RDL for the initial program. Keep earlier references,
+    // existing pain suspensions and any later coach-selected regressions intact.
+    if(!c.singleLegRdlV1&&!run){
+      const a=c.moves.hinge;
+      if(a&&!a.blocked&&a.i===2){
+        const now=Date.now(),previous=strengthPoints(S.history,L.hinge[4].n).filter(q=>c.weights.includes(q.w)).at(-1);
+        const w=previous?.w??c.weights.filter(w=>w<a.w).at(-1)??c.weights[0];
+        c.moves.hinge={i:4,w,since:now,checked:0,reason:'Deadlift roumain sur une jambe : nouvelle référence, charge prudente.',blocked:false};
+        if(!c.calibrated)c.hingeAssessmentSince=now;
+      }
+      c.singleLegRdlV1=true;
+    }
     for(const p of order){
       const ladder=available(p);
       if(!c.moves[p]||!ladder[c.moves[p].i]){
         const candidates=ladder.map((st,i)=>({i,st,point:strengthPoints(S.history,st.n).at(-1)})).filter(x=>x.point&&(coachLoads(x.st,c.weights,c.lest).includes(x.point.w))).sort((a,b)=>b.point.d-a.point.d);
-        const best=p==='squat'?candidates.find(x=>x.i===5):candidates[0],i=best?.i??initial[p],st=ladder[i];
+        const best=p==='squat'?candidates.find(x=>x.i===5):p==='hinge'?candidates.find(x=>x.i===4):candidates[0],i=best?.i??initial[p],st=ladder[i];
         c.moves[p]={i,w:best?.point.w??(st.kb?c.weights[0]:0),since:c.started-1,checked:0,reason:best?'Historique V2 : point de départ.':'Test de départ.',blocked:false};
       }
       let a=c.moves[p],st=ladder[a.i];
