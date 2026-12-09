@@ -1,4 +1,4 @@
-const CACHE_NAME = 'seance-v33-strict-pistol';
+const CACHE_NAME = 'seance-v34-single-leg';
 const CORE_ASSETS = [
   './',
   './index.html',
